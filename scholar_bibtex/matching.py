@@ -22,6 +22,11 @@ DEFAULT_SOURCE_PRIORITY = ["crossref", "openalex", "dblp", "semantic_scholar"]
 _ANNOTATION_DOI = re.compile(
     r"^10\.(?:3410/f\.|1530/ey\.|55277/researchhub|1242/prelights)", re.IGNORECASE)
 
+# 在原 DOI 后缀上派生的"非论文"条目:
+#   .s001 / .s002 …      — 补充材料(supporting information)
+#   /v1/review1 …        — 同行评审报告(peer review reports)
+_ANNOTATION_SUFFIX = re.compile(r"(?:\.s\d+|/v\d+/review\d*)$", re.IGNORECASE)
+
 # 预印本判定:类型为 posted-content,或 DOI 属于预印本注册库
 #   10.48550/  — arXiv(DataCite)
 #   10.1101/   — bioRxiv / medRxiv(Cold Spring Harbor / openRxiv)
@@ -31,8 +36,10 @@ _PREPRINT_DOI = re.compile(r"^10\.(?:48550|1101|26434|21203)/", re.IGNORECASE)
 
 
 def is_annotation_doi(doi) -> bool:
-    """该 DOI 是否为"注解某论文"的条目(应排除,避免拿错)。"""
-    return bool(doi and _ANNOTATION_DOI.match(doi))
+    """该 DOI 是否为"注解/附属某论文"的条目(评论/年鉴/转载/补充材料/评审报告),应排除。"""
+    if not doi:
+        return False
+    return bool(_ANNOTATION_DOI.match(doi) or _ANNOTATION_SUFFIX.search(doi))
 
 
 def is_preprint(candidate: Candidate) -> bool:
