@@ -10,6 +10,9 @@ class Candidate:
     source: str = ""
     bibtex: Optional[str] = None  # 源若原生提供 BibTeX(如 DBLP/S2)
     year: Optional[int] = None
+    type: Optional[str] = None    # journal-article / proceedings-article / posted-content ...
+    url: Optional[str] = None     # DBLP 记录页 url(用于取官方 .bib)
+    venue: Optional[str] = None   # 期刊/会议名(如 ICML、NeurIPS)
 
 
 @dataclass

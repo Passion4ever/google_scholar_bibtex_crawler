@@ -18,13 +18,28 @@ DEFAULT_SOURCE_PRIORITY = ["crossref", "openalex", "dblp", "semantic_scholar"]
 #   10.3410/f.            — F1000 / Faculty Opinions recommendations
 #   10.1530/ey.           — Bioscientifica "Year Book" 评注
 #   10.55277/researchhub  — ResearchHub 用户转载镜像(非出版商版本)
+#   10.1242/prelights     — preLights 对论文的"亮点/评论"(非论文本身)
 _ANNOTATION_DOI = re.compile(
-    r"^10\.(?:3410/f\.|1530/ey\.|55277/researchhub)", re.IGNORECASE)
+    r"^10\.(?:3410/f\.|1530/ey\.|55277/researchhub|1242/prelights)", re.IGNORECASE)
+
+# 预印本判定:类型为 posted-content,或 DOI 属于预印本注册库
+#   10.48550/  — arXiv(DataCite)
+#   10.1101/   — bioRxiv / medRxiv(Cold Spring Harbor / openRxiv)
+#   10.26434/  — ChemRxiv
+#   10.21203/  — Research Square
+_PREPRINT_DOI = re.compile(r"^10\.(?:48550|1101|26434|21203)/", re.IGNORECASE)
 
 
 def is_annotation_doi(doi) -> bool:
     """该 DOI 是否为"注解某论文"的条目(应排除,避免拿错)。"""
     return bool(doi and _ANNOTATION_DOI.match(doi))
+
+
+def is_preprint(candidate: Candidate) -> bool:
+    """候选是否为预印本(应优先取其已发表版)。"""
+    if candidate.type == "posted-content":
+        return True
+    return bool(candidate.doi and _PREPRINT_DOI.match(candidate.doi))
 
 
 def normalize_title(title: str) -> str:
@@ -123,18 +138,23 @@ def consolidate(
                         confidence="high" if v == "high" else "review",
                         agreement=1, conflict=False)
 
-    def gkey(item):
+    def rank_key(item):
         k, g = item
         try:
             pr = priority.index(g["cand"].source)
         except ValueError:
             pr = len(priority)
-        return (-g["score"], -len(g["sources"]), pr)
+        # 分数降序 → 已发表优先(预印本靠后)→ 多源印证 → 源优先级
+        return (-g["score"], 1 if is_preprint(g["cand"]) else 0,
+                -len(g["sources"]), pr)
 
-    ranked = sorted(groups.items(), key=gkey)
+    ranked = sorted(groups.items(), key=rank_key)
     top_key, top = ranked[0]
     agreement = len(top["sources"])
-    conflict_keys = [k for k, g in ranked[1:] if g["score"] >= high]
+    top_is_pre = is_preprint(top["cand"])
+    # 冲突 = 另有"不同 DOI"也达到 high;但"预印本 vs 已发表"是同一篇两版,不算冲突
+    conflict_keys = [k for k, g in ranked[1:]
+                     if g["score"] >= high and is_preprint(g["cand"]) == top_is_pre]
     conflict = bool(conflict_keys)
 
     if top["score"] >= high:

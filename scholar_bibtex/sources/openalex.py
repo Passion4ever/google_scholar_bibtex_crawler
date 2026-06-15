@@ -54,5 +54,6 @@ async def search(
             doi=_strip_doi(it.get("doi")),
             source="openalex",
             year=it.get("publication_year"),
+            type=it.get("type_crossref") or it.get("type"),
         ))
     return out

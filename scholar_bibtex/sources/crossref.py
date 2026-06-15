@@ -44,6 +44,7 @@ async def search(
             doi=it.get("DOI"),
             source="crossref",
             year=_year(it),
+            type=it.get("type"),
         ))
     return out
 
