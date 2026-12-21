@@ -1,0 +1,55 @@
+Multi-objective latent space optimization of generative molecular design models
+PLIP 2021: expanding the scope of the protein--ligand interaction profiler to DNA and RNA
+Diffusion Models in De Novo Drug Design
+Fragment-based drug discovery: A graphical review | 10.1016/j.crphar.2025.100233
+The properties of known drugs. 1. Molecular frameworks
+Quantifying the chemical beauty of drugs
+PoseBusters: AI-based docking methods fail to generate physically valid poses or generalise to novel sequences
+AutoDock Vina 1.2.0: New Docking Methods, Expanded Force Field, and Python Bindings
+Estimation of synthetic accessibility score of drug-like molecules based on molecular complexity and fragment contributions
+Three-dimensional convolutional neural networks and a cross-docked data set for structure-based drug design
+3D Equivariant Diffusion for Target-Aware Molecule Generation and Affinity Prediction
+DecompDiff: Diffusion Models with Decomposed Priors for Structure-Based Drug Design
+Functionality pattern matching as an efficient complementary structure/reaction search tool: an open-source approach
+Benchmarking Generated Poses: How Rational is Structure-based Drug Design with Generative Models?
+Denoising Diffusion Probabilistic Models
+Cascaded Diffusion Models for High Fidelity Image Generation
+Classifier-Free Diffusion Guidance
+Equivariant Diffusion for Molecule Generation in 3D
+Binding-Adaptive Diffusion Models for Structure-Based Drug Design
+Protein-Ligand Interaction Prior for Binding-aware 3D Molecule Diffusion Models
+Interaction-based Retrieval-augmented Diffusion Models for Protein-specific 3D Molecule Generation
+A dual diffusion model enables 3D molecule generation and lead optimization based on target pockets | 10.1038/s41467-024-46569-1
+ZINC: A free tool to discover chemistry for biology
+Drug Discovery with Dynamic Goal-aware Fragments
+BInD: Bond and Interaction-Generating Diffusion Model for Multi-Objective Structure-Based Drug Design | 10.1002/advs.202502702
+FragFM: Hierarchical Framework for Efficient Molecule Generation via Fragment-Level Discrete Flow Matching
+CProMG: controllable protein-oriented molecule generation with desired binding affinity and drug-like properties | 10.1093/bioinformatics/btad222
+Functional-group-based diffusion for pocket-specific molecule generation and elaboration
+Experimental and computational approaches to estimate solubility and permeability in drug discovery and development settings
+Generating 3D Molecules for Target Protein Binding
+A Multi-Objective Molecular Generation Method Based on Pareto Algorithm and Monte Carlo Tree Search | 10.1002/advs.202410640
+Zero-Shot 3D Drug Design by Sketching and Generating
+A 3D Generative Model for Structure-Based Drug Design
+The CDK4/6 inhibitor revolution---a game-changing era for breast cancer treatment | 10.1038/s41571-023-00840-4
+Improved Denoising Diffusion Probabilistic Models
+Pocket2Mol: Efficient molecular sampling based on 3D protein pockets
+MolDiff: Addressing the Atom-Bond Inconsistency Problem in 3D Molecule Diffusion Generation
+Coarse-to-Fine: A Hierarchical Diffusion Model for Molecule Generation in 3D
+MolCRAFT: Structure-Based Drug Design in Continuous Parameter Space
+Generating 3D molecules conditional on receptor binding sites with deep generative models | 10.1039/d1sc05976a
+RDKit: Open-source cheminformatics
+Properties of FDA-approved small molecule protein kinase inhibitors: A 2026 update | 10.1016/j.phrs.2026.108107
+E(n) Equivariant Graph Neural Networks
+Structure-based Drug Design with Equivariant Diffusion Models
+AutoDock Vina: improving the speed and accuracy of docking with a new scoring function, efficient optimization, and multithreading
+Incorporating targeted protein structure in deep learning methods for molecule generation in computational drug design | 10.1039/D5SC05748E
+Multi-objective molecular generation via clustered Pareto-based reinforcement learning | 10.1016/j.neunet.2024.106596
+ReLMole: Molecular Representation Learning Based on Two-Level Graph Similarities | 10.1021/acs.jcim.2c00798
+Deep generative molecular design reshapes drug discovery | 10.1016/j.xcrm.2022.100794
+Learning Subpocket Prototypes for Generalizable Structure-based Drug Design
+Molecule Generation For Target Protein Binding with Structural Motifs
+ResGen is a pocket-aware 3D molecular generation model based on parallel multiscale modelling | 10.1038/s42256-023-00712-7
+Deep reinforcement learning as an interaction agent to steer fragment-based 3D molecular generation for protein pockets | 10.1093/bib/bbae531
+Structure-Based Drug Design with Geometric Deep Learning: A Comprehensive Survey | 10.1145/3769677
+Unraveling the potential of diffusion models in small-molecule generation | 10.1016/j.drudis.2025.104413

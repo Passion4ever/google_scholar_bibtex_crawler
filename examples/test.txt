@@ -1,0 +1,14 @@
+Beyond Induction Heads: In-Context Meta Learning Induces Multi-Phase Circuit Emergence
+The Noisy Laplacian: a Threshold Phenomenon for Non-Linear Dimension Reduction
+Maintaining Proportional Committees with Dynamic Candidate Sets
+Spline Filters For End-to-End Deep Learning
+Non-linear motor control by local learning in spiking neural networks
+DarkBench: Benchmarking Dark Patterns in Large Language Models
+Inverse Rendering using Multi-Bounce Path Tracing and Reservoir Sampling
+Conditionally Strongly Log-Concave Generative Models
+The Effective Horizon Explains Deep RL Performance in Stochastic Environments
+Machine Unlearning for Image-to-Image Generative Models
+Sequential Attention-based Sampling for Histopathological Analysis
+Learnable Sampler Distillation for Discrete Diffusion Models
+MAMS: Model-Agnostic Module Selection Framework for Video Captioning
+CLEP: A Novel Contrastive Learning Method for Evolutionary Reentrancy Vulnerability Detection

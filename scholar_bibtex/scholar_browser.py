@@ -1,37 +1,38 @@
-"""基于 nodriver 的 Google Scholar BibTeX 抓取器(浏览器版,高准确度优先)。
+"""基于 nodriver 的 Google Scholar BibTeX 抓取器(浏览器阶段)。
+
+在统一流水线里它是第二阶段:只处理 API 拿不到"已核对结果"的条目。它会读搜索页
+前几条结果,挑出标题(以及作者/年份)对得上的那一条再取 BibTeX,不再无条件取第一条。
 
 为什么用 nodriver 而非 undetected-chromedriver:
-- nodriver 通过 CDP 直连浏览器,不需要 ChromeDriver,**没有版本匹配问题**
-  (uc 3.5.5 已停更,驱动版本对不上新版 Chrome 就崩)。
+- nodriver 通过 CDP 直连浏览器,不需要 ChromeDriver,**没有版本匹配问题**。
 - 更隐身,新 IP 上验证码更少。
 
 浏览器:优先用与系统隔离的独立 Chromium(Playwright 提供,不碰你的 Google
-Chrome/Helium),没有则退回系统 Chrome。获取隔离 Chromium:
-    pip install playwright && playwright install chromium
+Chrome/Helium),没有则退回系统 Chrome。
 
 注意:Google Scholar 的拦截是按 IP/行为来的,任何工具都躲不开已被标记的 IP。
-遇到验证码时本脚本会暂停(并弹系统通知+响铃),等你在浏览器里手动完成后按 Enter
-继续;cookie/配置会持久化,解一次后续会少很多。
+遇到验证码时会弹系统通知+响铃,你在浏览器窗口里手动完成后脚本自动继续;
+cookie/配置会持久化,解一次后续会少很多。
 
-用法:
+用法(等价于主命令加 --browser-only):
     python -m scholar_bibtex.scholar_browser <input.txt> [output.bib]
 """
-import argparse
 import asyncio
 import glob
+import json
 import os
 import random
+import re
 import subprocess
 import sys
-from typing import Optional
+import time
+from dataclasses import dataclass
+from typing import List, Optional
+from urllib.parse import quote_plus
 
-from .normalize import normalize_bibtex
-from .progress import load_done
-
-try:
-    import nodriver
-except ImportError:
-    nodriver = None
+from .normalize import fold_text
+from .refparse import Ref
+from .verify import title_match
 
 COOKIE_FILE = ".google_scholar_nodriver_cookies.dat"
 # 固定的浏览器配置目录:保留 cookie/已过验证码的会话信任,后续验证码大幅减少
@@ -166,160 +167,228 @@ def _notify(message: str):
                 continue
 
 
-async def _wait_for_human(prompt: str):
-    """异步等待用户在终端按 Enter(不阻塞事件循环)。"""
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, input, prompt)
+async def wait_until_unblocked(is_blocked_fn, timeout: float, interval: float = 2.0) -> bool:
+    """轮询直到页面不再被拦截。超时返回 False。"""
+    deadline = time.monotonic() + timeout
+    while True:
+        if not await is_blocked_fn():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(interval)
 
 
-async def _solve_captcha_then_reload(browser, page, url):
-    _notify("检测到验证码,请到浏览器窗口手动完成")
-    print("\n" + "─" * 50)
-    print("🤖 检测到 Google Scholar 验证码/拦截")
-    print("   请在弹出的浏览器窗口里手动完成验证,然后回到这里按 Enter")
-    print("   (若窗口黑屏,点一下/拖动它即可重绘)")
-    print("─" * 50)
-    await _wait_for_human("完成后按 Enter 继续... ")
-    try:
-        await browser.cookies.save(COOKIE_FILE)
-    except Exception:
-        pass
-    return await browser.get(url)
+@dataclass
+class GsOutcome:
+    bibtex: Optional[str] = None
+    picked_title: Optional[str] = None
+    top_title: Optional[str] = None     # 搜索页第一条的标题(失败原因里用)
+    error: Optional[str] = None
+    aborted: bool = False               # 验证码超时等:调用方应停止浏览器阶段
 
 
-async def fetch_one(browser, query: str) -> Optional[str]:
-    """搜索一条 → 点引用 → 取 BibTeX。失败返回 None。"""
-    url = "https://scholar.google.com/scholar?q=" + query.replace(" ", "+")
-    page = await browser.get(url)
-    await _human_sleep(2.5, 4.5)
-
-    if await is_blocked(page):
-        page = await _solve_captcha_then_reload(browser, page, url)
-        await _human_sleep(2.5, 4.5)
-        if await is_blocked(page):
-            return None
-
-    # 第一条结果的"引用"按钮
-    try:
-        cite = await page.select(CITE_SELECTOR, timeout=10)
-    except Exception:
-        return None
-    if not cite:
-        return None
-    await cite.click()
-    await _human_sleep(1.5, 3.0)
-
-    # 引用弹窗里的 BibTeX 链接(return_enclosing_element=False 取到 <a> 本身)
-    try:
-        bib_link = await page.find("BibTeX", best_match=True,
-                                   return_enclosing_element=False, timeout=10)
-    except Exception:
-        return None
-    if not bib_link:
-        return None
-    # nodriver 的 Element 用 .attrs 读 HTML 属性(没有 get_attribute 方法)
-    href = bib_link.attrs.get("href")
-    if not href:
-        return None
-
-    bib_page = await browser.get(href)
-    await _human_sleep(1.5, 3.0)
-    if await is_blocked(bib_page):
-        bib_page = await _solve_captcha_then_reload(browser, bib_page, href)
-        await _human_sleep(1.5, 3.0)
-    try:
-        text = await bib_page.evaluate(
-            "(document.querySelector('pre')||document.body).innerText")
-    except Exception:
-        return None
-    text = (text or "").strip()
-    return text if "@" in text else None
+_TITLE_MARK = re.compile(r"^(?:\[[^\]]{1,12}\]\s*)+")
 
 
-async def run(input_file: str, output_file: str):
-    with open(input_file, "r", encoding="utf-8") as f:
-        queries = [ln.strip() for ln in f
-                   if ln.strip() and not ln.lstrip().startswith("#")]
+def clean_result_title(text: str) -> str:
+    """去掉搜索结果标题开头的 [PDF] [HTML] [BOOK] [CITATION] [引用] 等标记。"""
+    return _TITLE_MARK.sub("", (text or "").strip()).strip()
 
-    done = load_done(output_file)
-    todo = [q for q in queries if q not in done]
-    if done:
-        print(f"⏩ 断点续传:跳过已完成 {len(done)} 条,待处理 {len(todo)} 条")
 
-    # 优先用 Playwright 的独立 Chromium(隔离,不碰系统 Chrome/Helium),没有则自动下载
-    start_kwargs = {"headless": False, "user_data_dir": PROFILE_DIR}
-    exe = ensure_isolated_chromium()
-    if exe:
-        start_kwargs["browser_executable_path"] = exe
-        print("🧩 浏览器: 独立 Chromium (Playwright,与系统浏览器隔离)")
-    else:
-        print("🧩 浏览器: 系统 Chrome 回退  (建议 pip install playwright 用隔离 Chromium)")
-    browser = await nodriver.start(**start_kwargs)
-    if os.path.exists(COOKIE_FILE):
+def build_queries(ref: Ref) -> List[str]:
+    """搜索词:先"标题 + 第一作者姓",再纯标题。"""
+    title = ref.title or ref.raw
+    queries = []
+    if ref.first_surname:
+        queries.append(f"{title} {ref.first_surname}")
+    queries.append(title)
+    return queries
+
+
+def _result_title_ok(ref: Ref, shown: str, high: float) -> bool:
+    shown = clean_result_title(shown)
+    if not shown:
+        return False
+    if title_match(ref, shown, high)[0] >= high:
+        return True
+    # 谷歌学术会把很长的标题截断成"前半段 …":拿输入标题的同长度前缀比
+    if shown.endswith(("…", "...")) and ref.title:
+        head = shown.rstrip(".… ").strip()
+        if len(head) >= 25:
+            prefix = Ref(raw=ref.title[:len(head)], title=ref.title[:len(head)])
+            return title_match(prefix, head, high)[0] >= high
+    return False
+
+
+def pick_result(ref: Ref, results: List[dict], high: float = 95.0) -> Optional[int]:
+    """从搜索结果里挑第一条对得上的:标题达标,且(带上下文时)作者行里有该作者姓或年份。"""
+    need_context = ref.has_context and bool(ref.first_surname or ref.years)
+    surname = fold_text(ref.first_surname)
+    years = {str(y + d) for y in ref.years for d in (-1, 0, 1)}
+    for i, r in enumerate(results):
+        if not _result_title_ok(ref, r.get("title", ""), high):
+            continue
+        if need_context:
+            byline = fold_text(r.get("byline", ""))
+            has_author = bool(surname) and surname in byline
+            has_year = any(y in byline for y in years)
+            if not (has_author or has_year):
+                continue
+        return i
+    return None
+
+
+_READ_RESULTS_JS = (
+    "JSON.stringify(Array.from(document.querySelectorAll('%s')).slice(0, %d).map(function(r){"
+    "var t=r.querySelector('.gs_rt'), a=r.querySelector('.gs_a');"
+    "return {title: t ? t.innerText : '', byline: a ? a.innerText : ''};}))"
+)
+
+
+class ScholarFetcher:
+    """谷歌学术抓取器。start() 之后对每条引用调 fetch(),最后 close()。"""
+
+    CAPTCHA_TIMEOUT = 600.0   # 等人手动过验证码的最长时间(秒)
+    TOP_N = 5
+
+    def __init__(self):
+        self.browser = None
+        self._count = 0
+
+    async def start(self) -> None:
         try:
-            await browser.cookies.load(COOKIE_FILE)
+            import nodriver
+        except ImportError:
+            raise RuntimeError("未安装 nodriver(pip install nodriver),无法使用谷歌学术阶段")
+        # 优先用 Playwright 的独立 Chromium(隔离,不碰系统 Chrome/Helium),没有则自动下载
+        start_kwargs = {"headless": False, "user_data_dir": PROFILE_DIR}
+        exe = ensure_isolated_chromium()
+        if exe:
+            start_kwargs["browser_executable_path"] = exe
+            print("🧩 浏览器: 独立 Chromium (Playwright,与系统浏览器隔离)")
+        else:
+            print("🧩 浏览器: 系统 Chrome 回退  (建议 pip install playwright 用隔离 Chromium)")
+        self.browser = await nodriver.start(**start_kwargs)
+        if os.path.exists(COOKIE_FILE):
+            try:
+                await self.browser.cookies.load(COOKIE_FILE)
+            except Exception:
+                pass
+
+    async def close(self) -> None:
+        if self.browser is None:
+            return
+        try:
+            await self.browser.cookies.save(COOKIE_FILE)
         except Exception:
             pass
+        try:
+            self.browser.stop()
+        except Exception:
+            pass
+        self.browser = None
 
-    success, failed = 0, []
-    # 先回写已完成缓存(crash-safe),再追加新结果
-    with open(output_file, "w", encoding="utf-8") as f:
-        for q in queries:
-            if q in done:
-                f.write(f"% Query: {q}\n{done[q]}\n\n")
-        f.flush()
-        for idx, q in enumerate(todo, 1):
-            disp = q if len(q) <= 55 else q[:55] + "…"
-            print(f"\n🔍 [{idx}/{len(todo)}] {disp}")
-            f.write(f"% Query: {q}\n")
-            f.flush()
-            try:
-                bib = await fetch_one(browser, q)
-            except Exception as e:
-                print(f"   异常: {e}")
-                bib = None
+    async def _open(self, url: str, lo: float, hi: float):
+        """打开页面;被拦截则提醒并等人处理。返回页面,等待超时返回 None。"""
+        page = await self.browser.get(url)
+        await _human_sleep(lo, hi)
+        if not await is_blocked(page):
+            return page
+        _notify("检测到验证码,请到浏览器窗口手动完成")
+        print("\n" + "─" * 50)
+        print("🤖 检测到 Google Scholar 验证码/拦截")
+        print("   请在弹出的浏览器窗口里手动完成验证,完成后会自动继续")
+        print(f"   (最多等 {int(self.CAPTCHA_TIMEOUT // 60)} 分钟;若窗口黑屏,点一下/拖动它即可重绘)")
+        print("─" * 50)
+
+        async def still_blocked():
+            return await is_blocked(page)
+
+        if not await wait_until_unblocked(still_blocked, self.CAPTCHA_TIMEOUT):
+            return None
+        print("   ✅ 验证通过,继续")
+        try:
+            await self.browser.cookies.save(COOKIE_FILE)
+        except Exception:
+            pass
+        await _human_sleep(lo, hi)
+        return page
+
+    async def _read_results(self, page) -> List[dict]:
+        try:
+            raw = await page.evaluate(_READ_RESULTS_JS % (RESULT_SELECTOR, self.TOP_N))
+            data = json.loads(raw) if isinstance(raw, str) else []
+        except Exception:
+            return []
+        return [{"title": clean_result_title(d.get("title", "")),
+                 "byline": d.get("byline", "")} for d in data if isinstance(d, dict)]
+
+    async def _bibtex_of(self, page, index: int) -> Optional[str]:
+        """点第 index 条结果的"引用" → 取 BibTeX 文本。取不到返回 None。"""
+        try:
+            rows = await page.select_all(RESULT_SELECTOR, timeout=10)
+            cite = await rows[index].query_selector(CITE_SELECTOR)
+        except Exception:
+            return None
+        if not cite:
+            return None
+        await cite.click()
+        await _human_sleep(1.5, 3.0)
+        # 引用弹窗里的 BibTeX 链接(return_enclosing_element=False 取到 <a> 本身)
+        try:
+            bib_link = await page.find("BibTeX", best_match=True,
+                                       return_enclosing_element=False, timeout=10)
+        except Exception:
+            return None
+        # nodriver 的 Element 用 .attrs 读 HTML 属性(没有 get_attribute 方法)
+        href = bib_link.attrs.get("href") if bib_link else None
+        if not href:
+            return None
+        bib_page = await self._open(href, 1.5, 3.0)
+        if bib_page is None:
+            return None
+        try:
+            text = await bib_page.evaluate(
+                "(document.querySelector('pre')||document.body).innerText")
+        except Exception:
+            return None
+        text = (text or "").strip()
+        return text if "@" in text else None
+
+    async def fetch(self, ref: Ref, high: float = 95.0) -> GsOutcome:
+        """搜索 → 挑对得上的那条 → 取 BibTeX。"""
+        if self._count:
+            await _human_sleep(4, 8)      # 条目之间的礼貌延迟,降低被识别/被封概率
+        self._count += 1
+        top_title = None
+        for query in build_queries(ref):
+            url = "https://scholar.google.com/scholar?q=" + quote_plus(query)
+            page = await self._open(url, 2.5, 4.5)
+            if page is None:
+                return GsOutcome(aborted=True, error="验证码等待超时")
+            results = await self._read_results(page)
+            if results and top_title is None:
+                top_title = results[0]["title"]
+            idx = pick_result(ref, results, high)
+            if idx is None:
+                continue
+            bib = await self._bibtex_of(page, idx)
             if bib:
-                f.write(normalize_bibtex(bib) + "\n\n")
-                success += 1
-                print("   ✅ 成功")
-            else:
-                f.write("% Failed\n\n")
-                failed.append(q)
-                print("   ❌ 失败")
-            f.flush()
-            await _human_sleep(4, 8)  # 随机礼貌延迟,降低被识别/被封概率
-
-    try:
-        await browser.cookies.save(COOKIE_FILE)
-    except Exception:
-        pass
-    browser.stop()
-
-    print(f"\n🎉 完成! 成功 {success} | 失败 {len(failed)} | 跳过 {len(done)}")
-    if failed:
-        with open(output_file + ".failed.txt", "w", encoding="utf-8") as f:
-            f.write("\n".join(failed) + "\n")
-        print(f"❌ 失败 {len(failed)} 条,见 {output_file}.failed.txt")
+                return GsOutcome(bibtex=bib, picked_title=results[idx]["title"],
+                                 top_title=top_title)
+            return GsOutcome(top_title=top_title, picked_title=results[idx]["title"],
+                             error="找到了对应结果,但没能取到它的 BibTeX")
+        if top_title:
+            return GsOutcome(top_title=top_title,
+                             error=f'谷歌学术前 {self.TOP_N} 条都对不上(第一条是 "{top_title}")')
+        return GsOutcome(error="谷歌学术没有返回结果")
 
 
 def main(argv=None):
-    if nodriver is None:
-        print("错误: 请先安装 nodriver  →  pip install nodriver")
-        sys.exit(1)
-    p = argparse.ArgumentParser(
-        prog="scholar_bibtex.scholar_browser",
-        description="基于 nodriver 的 Google Scholar BibTeX 抓取(浏览器版)")
-    p.add_argument("input", help="输入文件,每行一条 DOI 或标题")
-    p.add_argument("output", nargs="?", help="输出 .bib(默认 input.bib)")
-    args = p.parse_args(argv)
-    if not os.path.exists(args.input):
-        print(f"❌ 输入文件不存在: {args.input}")
-        sys.exit(1)
-    output = args.output or os.path.splitext(args.input)[0] + ".bib"
-    print("📚 Google Scholar BibTeX (nodriver 浏览器版)")
-    print(f"📂 输入: {args.input}  →  📄 输出: {output}")
-    print("💡 提示: 解过的验证码会记在浏览器配置里,后续运行验证码会变少(无需登录)\n")
-    nodriver.loop().run_until_complete(run(args.input, output))
+    """独立入口:等价于主命令加 --browser-only。"""
+    from .cli import main as cli_main
+    args = list(sys.argv[1:] if argv is None else argv)
+    cli_main(args + ["--browser-only"])
 
 
 if __name__ == "__main__":
