@@ -2,7 +2,7 @@ import asyncio
 import logging
 from typing import Dict, List
 
-from . import crossref, openalex, dblp, semantic_scholar
+from . import crossref, openalex, dblp, openreview, semantic_scholar
 from .base import SourceUnavailable
 from .doi_negotiation import fetch_bibtex as _doi_fetch
 from ..matching import _PREPRINT_DOI, is_preprint, score_titles
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 _LABELS = {"dblp": "DBLP", "semantic_scholar": "Semantic Scholar",
            "crossref": "Crossref", "openalex": "OpenAlex"}
 _HINTS = {
-    "dblp": "防机器人验证页;会议论文改由谷歌学术阶段处理",
+    "dblp": "防机器人验证页;会议论文改查 OpenReview 和谷歌学术",
     "semantic_scholar": "检查 .env 里的 SEMANTIC_SCHOLAR_API_KEY",
 }
 
@@ -40,6 +40,7 @@ class DefaultSources:
             # DBLP 对突发限流很狠 → 串行 + 间隔,极度礼貌
             "dblp": RateLimiter(concurrency=1, min_interval=2.0),
             "semantic_scholar": RateLimiter(concurrency=1, min_interval=1.0),
+            "openreview": RateLimiter(concurrency=1, min_interval=1.0),
         }
 
     @property
@@ -75,6 +76,11 @@ class DefaultSources:
         """取 DBLP 官方 .bib(会议论文权威来源)。"""
         async with self._limiters["dblp"]:
             return await dblp.fetch_bib(client, url, mailto=mailto)
+
+    async def openreview_search(self, client, title, year=None, want=None):
+        """OpenReview 上的会议收录记录(ICLR 等)。匿名限流很紧,所以串行。"""
+        async with self._limiters["openreview"]:
+            return await openreview.search(client, title, year=year, want=want)
 
     def _record(self, name: str, error) -> None:
         """记一次"不可用";连续 TRIP 次则本次运行停用该源,并留一条提示。"""

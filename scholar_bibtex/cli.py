@@ -31,6 +31,8 @@ def parse_args(argv=None):
     p.add_argument("--no-openalex", action="store_true")
     p.add_argument("--no-semantic-scholar", action="store_true")
     p.add_argument("--no-dblp", action="store_true")
+    p.add_argument("--no-openreview", action="store_true",
+                   help="不去 OpenReview 找会议论文(ICLR 等)的正式版")
     return p.parse_args(argv)
 
 
@@ -76,6 +78,8 @@ def main(argv=None):
         cfg.use_semantic_scholar = False
     if args.no_dblp:
         cfg.use_dblp = False
+    if args.no_openreview:
+        cfg.use_openreview = False
     mode = "api" if args.no_browser else "browser" if args.browser_only else "auto"
 
     print("📚 Scholar BibTeX")
@@ -90,19 +94,17 @@ def main(argv=None):
         print(f"\n⏸  已中断。已完成的条目都在 {output} 里,重跑同一命令会接着做。")
         sys.exit(130)
 
-    print(f"\n🎉 完成! API 采纳 {stats['accepted_api']} | 谷歌学术采纳 {stats['accepted_scholar']} | "
-          f"存疑 {len(stats['review'])} | 失败 {len(stats['failed'])} | "
-          f"沿用已有 {stats['kept']}")
+    print(f"\n🎉 完成! 本次处理: API 采纳 {stats['accepted_api']} | "
+          f"谷歌学术采纳 {stats['accepted_scholar']} | 存疑 {len(stats['review'])} | "
+          f"失败 {len(stats['failed'])} | 沿用已有 {stats['kept']}")
+    t = stats["totals"]
+    print(f"📋 核对清单: {stats['report']}")
+    print(f"   全部 {sum(t.values())} 条:一致 {t['ok']} | 有出入 {t['notes']} | "
+          f"存疑 {t['review']} | 失败 {t['failed']}  ← 后三类需要你对照原文看一眼")
     if stats.get("orphans"):
         print(f"ℹ️  输出文件里另有 {stats['orphans']} 条不在本次输入里的旧条目,已原样保留在末尾。")
     for notice in stats["notices"]:
         print(f"ℹ️  {notice}")
-    if stats["review"]:
-        print(f"⚠️  存疑 {len(stats['review'])} 条,已写入输出并标 % REVIEW,请人工核对:")
-        for q in stats["review"][:8]:
-            print(f"   • {q[:80]}")
-        if len(stats["review"]) > 8:
-            print(f"   … 其余见输出文件(搜索 REVIEW)")
     if stats["failed"]:
         print(f"❌ 失败 {len(stats['failed'])} 条,见 {output}.failed.txt(重跑会重试)")
 

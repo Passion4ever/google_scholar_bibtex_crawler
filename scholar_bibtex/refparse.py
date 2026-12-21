@@ -89,18 +89,41 @@ def _first_sentence(text: str) -> str:
     return title[:-1] if title.endswith(".") else title
 
 
+_NOT_AUTHORS = re.compile(r"^(?:reply|response|comment|commentary|re|erratum|correction|corrigendum)\b",
+                          re.IGNORECASE)
+_INITIAL_END = re.compile(r"(?:^|[\s.,&-])[A-Z]$|\bet al$")
+
+
 def _author_first(text: str):
-    """作者在前的写法:返回 (标题, 第一作者的姓),认不出返回 None。"""
+    """作者在前的写法:返回 (标题, 第一作者的姓),认不出返回 None。
+
+    只认"像一条完整参考文献"的行:要有年份,开头不能是 Reply to … 这类标题用语 ——
+    否则带句点或引号的裸标题会被拆错。
+    """
+    if not _YEAR.search(text) or _NOT_AUTHORS.match(text):
+        return None
     m = _QUOTED.match(text)                                   # IEEE / MLA:标题在引号里
     if m and (_AUTHORISH.search(m.group(1)) or m.group(1).rstrip()[-1:] in ".,"):
         return m.group(2).strip(), _lead_surname(m.group(1))
     m = _APA.match(text)                                      # APA:作者 (年). 标题. 期刊
     if m and _AUTHORISH.search(m.group(1)):
         return _first_sentence(m.group(2)), _lead_surname(m.group(1))
-    if ". " in text:                                          # Vancouver:作者. 标题. 期刊. 年
-        head, rest = text.split(". ", 1)
-        if _AUTHORISH.search(head) and len(rest.split()) >= 3:
-            return _first_sentence(rest), _lead_surname(head)
+    m = re.match(r"^(.{3,}?[A-Z]\.):\s+(.+)$", text)          # Springer:Kingma, D.P., Ba, J.: 标题. In: …
+    if m and _AUTHORISH.search(m.group(1)):
+        return _first_sentence(m.group(2)), _lead_surname(m.group(1))
+    # Vancouver / Nature:作者. 标题. 期刊 …  —— 作者段里的句点都跟在首字母缩写或 et al 后面
+    pieces = text.split(". ")
+    for i in range(1, len(pieces) - 1):
+        piece = pieces[i].rstrip(".")
+        if (_INITIAL_END.search(pieces[i - 1].rstrip(".")) and _INITIAL_END.search(piece)
+                and len(piece.split()) <= 3):
+            continue                                          # 这一段还是作者(W / & Hassabis, D)
+        head = ". ".join(pieces[:i])
+        if _AUTHORISH.search(head) or _AUTHORISH.search(head + "."):
+            rest = ". ".join(pieces[i:])
+            if len(rest.split()) >= 3:
+                return _first_sentence(rest), _lead_surname(head)
+        break
     return None
 
 
@@ -137,6 +160,8 @@ def parse_ref(line: str) -> Ref:
 
     # 3. 标题. 姓, 名, 姓, 名. 期刊 …, 年.
     m = _TITLE_THEN_AUTHORS.match(text)
+    if m and (len(m.group(1).strip()) < 3 or re.match(r"^(?:[A-Z]\.\s*)+", m.group(1))):
+        m = None                                   # "K. He, X. Zhang, …":开头是首字母,不是标题
     if m and not _AUTHORISH.search(m.group(1)):
         return _build(raw, m.group(1), m.group(2), True)
 

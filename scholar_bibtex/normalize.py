@@ -43,6 +43,12 @@ _VENUE_WORDS.update({w.lower(): w for w in (
     "arXiv bioRxiv medRxiv ChemRxiv CoRR CoNLL eBioMedicine eLife eNeuro GigaScience iScience "
     "mAbs mBio MLSys mSphere mSystems NeurIPS npj PLOS RecSys").split()})
 
+_VENUE_PHRASES = (
+    (re.compile(r"\bSIAM Society\b"), "Siam Society"),           # Journal of the Siam Society(暹罗学会)
+    (re.compile(r"\bAI Zheng\b"), "Ai Zheng"),                   # 《癌症》
+    (re.compile(r"\b(PLo[sS]|PLOS) One\b"), r"\1 ONE"),
+)
+
 # NFKD 拆不开的拉丁字母
 _SPECIAL = str.maketrans({"ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D",
                           "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ı": "i"})
@@ -178,7 +184,10 @@ def titlecase_venue(name: str) -> str:
             if re.search(r"\w", part):
                 seen_word = True
         out.append("".join(done))
-    return " ".join(out)
+    result = " ".join(out)
+    for pattern, fixed in _VENUE_PHRASES:       # 固定写法表在个别刊名里是普通词
+        result = pattern.sub(fixed, result)
+    return result
 
 
 def _split_edges(piece: str):

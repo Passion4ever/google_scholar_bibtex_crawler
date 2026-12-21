@@ -36,6 +36,7 @@ class Config:
     use_openalex: bool = True
     use_semantic_scholar: bool = True
     use_dblp: bool = True
+    use_openreview: bool = True
 
     @classmethod
     def from_env(cls, dotenv_path: str = ".env", **overrides) -> "Config":
