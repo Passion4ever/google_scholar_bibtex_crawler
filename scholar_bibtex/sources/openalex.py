@@ -4,7 +4,7 @@ from typing import List, Optional
 import httpx
 
 from ..models import Candidate
-from .base import USER_AGENT
+from .base import USER_AGENT, get_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +36,8 @@ async def search(
         params["mailto"] = mailto
     headers = {"User-Agent": USER_AGENT(mailto)}
     try:
-        resp = await client.get("https://api.openalex.org/works", params=params,
-                                headers=headers, timeout=_TIMEOUT)
+        resp = await get_with_retry(client, "https://api.openalex.org/works", params=params,
+                                    headers=headers, timeout=_TIMEOUT)
         resp.raise_for_status()
         results = resp.json().get("results", [])
     except (httpx.HTTPError, ValueError) as e:

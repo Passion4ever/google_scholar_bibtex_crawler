@@ -6,7 +6,7 @@ import httpx
 
 from ..models import Candidate
 from ..matching import score_titles, HIGH_DEFAULT
-from .base import USER_AGENT
+from .base import USER_AGENT, SourceUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -120,5 +120,5 @@ async def fetch_bib(client: httpx.AsyncClient, rec_url: str,
     return None
 
 
-class DblpUnavailable(Exception):
+class DblpUnavailable(SourceUnavailable):
     """DBLP 两站都连不上(限流/宕机)。上层据此标记"会议待重试"而非拿错。"""

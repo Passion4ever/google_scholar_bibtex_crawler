@@ -32,7 +32,11 @@ _ANNOTATION_SUFFIX = re.compile(r"(?:\.s\d+|/v\d+/review\d*)$", re.IGNORECASE)
 #   10.1101/   — bioRxiv / medRxiv(Cold Spring Harbor / openRxiv)
 #   10.26434/  — ChemRxiv
 #   10.21203/  — Research Square
-_PREPRINT_DOI = re.compile(r"^10\.(?:48550|1101|26434|21203)/", re.IGNORECASE)
+# 10.1101/ 是冷泉港的前缀,Genome Research(10.1101/gr.…)等正式期刊也在其下;
+# bioRxiv / medRxiv 的 DOI 是 10.1101/2021.02.12.430858 或早期的 10.1101/622803。
+_PREPRINT_DOI = re.compile(
+    r"^10\.(?:48550|26434|21203)/|^10\.1101/(?:\d{4}\.\d{2}\.\d{2}\.|\d{6}(?!\d))",
+    re.IGNORECASE)
 
 
 def is_annotation_doi(doi) -> bool:
@@ -56,6 +60,11 @@ def normalize_title(title: str) -> str:
     return t
 
 
+# 标题里的"编号":数字,以及 II、III 这类罗马数字(单个 i/v/x 歧义太大,不算)
+_NUMBERS = re.compile(r"\b(?:\d+|ii|iii|iv|vi|vii|viii|ix)\b")
+NUMBER_MISMATCH_CAP = 90.0
+
+
 def score_titles(a: str, b: str) -> float:
     """标题相似度。用顺序敏感的 ratio,而非 token_sort_ratio。
 
@@ -63,8 +72,15 @@ def score_titles(a: str, b: str) -> float:
     Need?' 是不同论文,token_sort 会把它们判为 100(词序无关),造成
     严重的"拿错论文"。ratio 对前者给 ~88,落入存疑区间而非自动采纳。
     (作者姓名顺序/缩写的不一致是输出问题,已由权威 DOI 源解决,与标题匹配无关。)
+
+    只差一个编号的标题是不同的论文("… in 2023" 与 "… in 2025"、Part II 与 Part III),
+    但字符相似度会给到 98。编号不一致时把分数压到存疑区间,绝不自动采纳。
     """
-    return fuzz.ratio(normalize_title(a), normalize_title(b))
+    na, nb = normalize_title(a), normalize_title(b)
+    score = fuzz.ratio(na, nb)
+    if sorted(_NUMBERS.findall(na)) != sorted(_NUMBERS.findall(nb)):
+        score = min(score, NUMBER_MISMATCH_CAP)
+    return score
 
 
 def verdict(score: float, high: float = HIGH_DEFAULT, low: float = LOW_DEFAULT) -> str:

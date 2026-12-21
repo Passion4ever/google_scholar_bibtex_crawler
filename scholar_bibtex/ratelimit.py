@@ -33,6 +33,28 @@ class RateLimiter:
         self._sem.release()
         return False
 
+    async def enter_unless(self, stop: Callable[[], bool]) -> bool:
+        """像 `async with` 的进入,但拿到名额后若 stop() 为真则立刻归还并返回 False。
+
+        用于熔断:排队等名额的请求在熔断后不必再各等一遍最小间隔。
+        返回 True 时调用方必须随后调用 __aexit__ 归还名额。
+        """
+        await self._sem.acquire()
+        if stop():
+            self._sem.release()
+            return False
+        try:
+            if self._min_interval > 0:
+                async with self._lock:
+                    wait = self._last + self._min_interval - time.monotonic()
+                    if wait > 0:
+                        await asyncio.sleep(wait)
+                    self._last = time.monotonic()
+        except BaseException:
+            self._sem.release()
+            raise
+        return True
+
 
 async def with_retry(
     factory: Callable[[], Awaitable[T]],

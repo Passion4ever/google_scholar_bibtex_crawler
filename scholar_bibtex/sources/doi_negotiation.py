@@ -3,7 +3,7 @@ from typing import Optional
 
 import httpx
 
-from .base import USER_AGENT
+from .base import USER_AGENT, get_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -12,8 +12,8 @@ _TIMEOUT = httpx.Timeout(20.0)
 
 async def _try(client: httpx.AsyncClient, url: str, headers: dict) -> Optional[str]:
     try:
-        resp = await client.get(url, headers=headers, timeout=_TIMEOUT,
-                                follow_redirects=True)
+        resp = await get_with_retry(client, url, headers=headers, timeout=_TIMEOUT,
+                                    follow_redirects=True)
     except httpx.HTTPError as e:
         logger.debug("DOI negotiation 请求失败 %s: %s", url, e)
         return None
